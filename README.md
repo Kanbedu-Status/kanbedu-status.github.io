@@ -67,9 +67,37 @@ Set the `DISCORD_WEBHOOK_URL` repository secret to turn alerts on. One message w
 
 Alerts run inside the monitor, so they stop if the runs stop. cron-job.org's own failure email covers that.
 
-## Posting an incident
+## Posting a status or incident
 
-Post on the admin dashboard at kanbedu.com: the incident shows here too. Use the file below only when the app is down and the dashboard cannot be reached. It works from a phone. A copy of an official incident, with the same title and start minute, shows once.
+Two places can post. The admin dashboard at kanbedu.com shows here too, while the app is up. The **Post status** form below works whether the app is up or not.
+
+### The Post status form
+
+Actions tab, **Post status**, **Run workflow**. Fill in only the boxes for the chosen action, then **Run workflow**. The page shows the change within a few minutes, and the run's summary lists the open incidents with their ids.
+
+| Action | Boxes |
+|---|---|
+| Set status | Status, Message (optional; blank uses the standard wording) |
+| New incident | Title, Kind, Message (optional), Time (blank = now) |
+| Post update | Message, Stage (Next stage moves it along), Incident id (blank = newest open), Time |
+| Edit incident | Incident id, then Title, Message or Time |
+| Remove incident | Incident id |
+
+| Rule | Behavior |
+|---|---|
+| Who can post | Only the accounts in `admin/admins.json`, matched by GitHub id, and only with write access to this repository |
+| Status set here | Wins over kanbedu.com until set back to **Follow kanbedu.com** |
+| All Systems Operational | Cannot be posted. The checks decide it, so a posting never hides a confirmed outage |
+| Resolved or Completed | Closes the incident. An update after it reopens it |
+| Time | Malaysia time, like `2026-12-07 01:00`. Never in the future, never before the incident started |
+| Line break | Type `\n` in the Message box |
+| Bad input | The run fails with the reason and nothing is changed |
+
+Each post is a commit on `main` in the admin's name. The cron-job.org token can also start this form, as it acts as the account that made it. Accepted on 2026-12-06: it can only post on this page, and every post is a visible, revertable commit.
+
+### Editing the file by hand
+
+If GitHub Actions is down, edit the file directly. A copy of an official incident, with the same title and start minute, shows once.
 
 1. Open `incidents/incidents.json` on GitHub and press the edit button.
 2. Add an entry, using the template below, and commit to `main`. The page updates in about a minute.
