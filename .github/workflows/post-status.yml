@@ -1,0 +1,112 @@
+name: Post status
+
+# The admin form. Actions tab, Post status, Run workflow. Only accounts in
+# admin/admins.json can post (checked by admin/post.mjs), and only people with
+# write access to this repository can run it at all.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do
+        type: choice
+        options: [Set status, New incident, Post update, Edit incident, Remove incident]
+      status:
+        description: "Set status: what the banner says. Follow kanbedu.com hands back to the app."
+        type: choice
+        default: Choose
+        options: [Choose, Follow kanbedu.com, Maintenance, Degraded, Down]
+      title:
+        description: "New or edit incident: title"
+        type: string
+        required: false
+      severity:
+        description: "New incident: kind"
+        type: choice
+        default: Choose
+        options: [Choose, Maintenance, Degraded, Down]
+      stage:
+        description: "Post update: stage"
+        type: choice
+        default: Next stage
+        options: [Next stage, Investigating, Identified, Update, Monitoring, Resolved, Scheduled, In Progress, Verifying, Completed]
+      message:
+        description: "Message. Type \\n for a new line. Blank on Set status uses the standard wording."
+        type: string
+        required: false
+      incident:
+        description: "Incident id. Blank on Post update means the newest open incident."
+        type: string
+        required: false
+      time:
+        description: "Malaysia time, like 2026-12-07 01:00. Blank means now."
+        type: string
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: post-status
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Check out main
+        # v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+
+      - name: Set up Node
+        # v7.1.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "22"
+
+      - name: Apply the change
+        # Form text reaches the script only through env, never inside a shell line.
+        env:
+          INPUT_ACTION: ${{ inputs.action }}
+          INPUT_STATUS: ${{ inputs.status }}
+          INPUT_TITLE: ${{ inputs.title }}
+          INPUT_SEVERITY: ${{ inputs.severity }}
+          INPUT_STAGE: ${{ inputs.stage }}
+          INPUT_MESSAGE: ${{ inputs.message }}
+          INPUT_INCIDENT: ${{ inputs.incident }}
+          INPUT_TIME: ${{ inputs.time }}
+          ACTOR_ID: ${{ github.actor_id }}
+          ACTOR_LOGIN: ${{ github.actor }}
+          COMMIT_MSG_FILE: ${{ runner.temp }}/commit-message.txt
+        run: node admin/post.mjs
+
+      - name: Commit as the admin who posted
+        env:
+          ACTOR_ID: ${{ github.actor_id }}
+          ACTOR_LOGIN: ${{ github.actor }}
+          COMMIT_MSG_FILE: ${{ runner.temp }}/commit-message.txt
+        run: |
+          git add incidents/incidents.json incidents/posted.json
+          if git diff --cached --quiet; then
+            echo "Nothing changed."
+            exit 0
+          fi
+          git -c user.name="$ACTOR_LOGIN" -c user.email="${ACTOR_ID}+${ACTOR_LOGIN}@users.noreply.github.com" commit -q -F "$COMMIT_MSG_FILE"
+          for attempt in 1 2 3; do
+            if git push -q origin HEAD:main; then exit 0; fi
+            git pull -q --rebase origin main
+          done
+          echo "::error::Could not push the change. Run the form again."
+          exit 1
+
+      - name: Refresh the page now
+        # A push made with this token starts no workflow, so start the monitor directly.
+        # If this fails, the next scheduled run picks the change up within 5 minutes.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run monitor.yml --ref main -R "$GITHUB_REPOSITORY" || echo "::warning::Could not start the monitor. The next scheduled run shows the change."
