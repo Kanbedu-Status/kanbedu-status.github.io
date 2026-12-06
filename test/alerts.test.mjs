@@ -64,6 +64,8 @@ test("posted maintenance holds alerts, whichever list it came from", () => {
   assert.equal(decideAlert([], status(["App"], { incidents: [{ severity: "maintenance", resolvedAt: null }] })), null);
   assert.equal(decideAlert([], status(["App"], { official: { status: "operational", incidents: [{ severity: "maintenance", resolvedAt: null }] } })), null);
   assert.ok(decideAlert([], status(["App"], { incidents: [{ severity: "maintenance", resolvedAt: "2026-01-01T00:00:00Z" }] })));
+  assert.equal(decideAlert([], status(["App"], { posted: { status: "maintenance" } })), null);
+  assert.ok(decideAlert([], status(["App"], { official: { status: "maintenance", incidents: [] }, posted: { status: "down" } })), "the page setting wins over the official one");
 });
 
 test("the message mentions nobody, and passing failures retry while a dead webhook is reported", async () => {

@@ -2,6 +2,8 @@
 // was last delivered, so a failed send retries on the next run and a long outage
 // sends one message, not one per run.
 
+import { postedStatus } from "../site/logic.js";
+
 const WEBHOOK = /^https:\/\/(?:discord\.com|discordapp\.com)\/api\/webhooks\/\d+\/[\w-]+$/;
 const PAGE_URL = "https://kanbedu-status.github.io";
 
@@ -12,7 +14,7 @@ export function isValidWebhook(url) {
 // Returns the message to send, or null when nothing changed. Failures are expected
 // during posted maintenance, so nothing is sent and the outcome is left undecided.
 export function decideAlert(lastDownIds, publicStatus) {
-  const posted = publicStatus.official?.status === "maintenance";
+  const posted = postedStatus(publicStatus) === "maintenance";
   const open = [...(publicStatus.official?.incidents ?? []), ...(publicStatus.incidents ?? [])];
   if (posted || open.some((i) => !i.resolvedAt && i.severity === "maintenance")) return null;
 

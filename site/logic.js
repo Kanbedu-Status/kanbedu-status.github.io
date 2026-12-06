@@ -1,5 +1,7 @@
 // Pure page logic. Shared by the browser and the unit tests.
 
+import { MAX_UPDATES, STAGES, buildTimeline } from "./stages.js";
+
 export const STALE_AFTER_MINUTES = 30;
 export const SUPPORTED_SCHEMA = 1;
 export const DAY_OFFSET_MINUTES = 480;
@@ -75,6 +77,12 @@ export function parseOfficial(data) {
   for (const item of data.incidents) {
     if (!item || typeof item.id !== "string" || typeof item.title !== "string" || !SEVERITIES.has(item.severity)) return null;
     if (!isDate(item.startedAt) || (item.resolvedAt != null && !isDate(item.resolvedAt))) return null;
+    // Updates were added to the feed later. One this page cannot read is skipped,
+    // not fatal, so a new stage on kanbedu.com never freezes the mirror.
+    const updates = (Array.isArray(item.updates) ? item.updates : [])
+      .filter((u) => u && STAGES[u.stage] && typeof u.message === "string" && isDate(u.postedAt))
+      .slice(0, MAX_UPDATES)
+      .map((u) => ({ stage: u.stage, message: u.message.slice(0, 2000), postedAt: u.postedAt }));
     incidents.push({
       id: item.id.slice(0, 64),
       title: item.title.slice(0, 200),
@@ -82,6 +90,7 @@ export function parseOfficial(data) {
       message: optionalText(item.message, 2000),
       startedAt: item.startedAt,
       resolvedAt: item.resolvedAt ?? null,
+      updates,
     });
   }
   return {
@@ -107,16 +116,25 @@ export function openIncidents(status) {
   return allIncidents(status).filter((i) => !i.resolvedAt);
 }
 
-// What an admin set on the official status page, or null when it is operational.
-function postedStatus(status) {
-  const posted = status.official?.status;
-  return posted && posted !== "operational" ? posted : null;
+// The status an admin set, or null when none is set. One set on this page wins
+// while it is set, because this page has to work when kanbedu.com does not.
+// "follow" hands back to what is set on kanbedu.com. Neither can be "operational":
+// the checks decide that, so a posting can never hide a confirmed outage.
+function posting(status) {
+  const own = status.posted;
+  if (own && own.status !== "follow") return own;
+  const official = status.official;
+  return official?.status && official.status !== "operational" ? official : null;
+}
+
+export function postedStatus(status) {
+  return posting(status)?.status ?? null;
 }
 
 // An admin's message replaces the standard wording while that status is shown.
 export function bannerBody(status, key) {
-  const message = status.official?.message;
-  return postedStatus(status) === key && message ? message : BANNERS[key].body;
+  const posted = posting(status);
+  return posted?.status === key && posted.message ? posted.message : BANNERS[key].body;
 }
 
 // Posted incidents outrank automatic checks for maintenance, because failures
@@ -249,14 +267,7 @@ export function visibleIncidents(status, nowMs) {
     .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
 }
 
+// Newest first, the same timeline kanbedu.com/status shows.
 export function incidentUpdates(incident) {
-  const labels = { degraded: "Degraded Performance", down: "Outage", maintenance: "Maintenance" };
-  const updates = [];
-  if (incident.resolvedAt) updates.push({ label: "Resolved", body: "This issue has been resolved.", at: incident.resolvedAt });
-  updates.push({
-    label: incident.severity === "maintenance" ? "Scheduled" : "Investigating",
-    body: incident.message ?? `${labels[incident.severity] ?? "Issue"} reported.`,
-    at: incident.startedAt,
-  });
-  return updates;
+  return buildTimeline(incident);
 }

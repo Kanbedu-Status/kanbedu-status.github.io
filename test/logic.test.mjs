@@ -188,6 +188,7 @@ const OFFICIAL_INCIDENT = {
   message: "We identified an issue.",
   startedAt: "2026-08-28T11:45:12.000Z",
   resolvedAt: "2026-08-28T13:18:00.000Z",
+  updates: [],
 };
 
 test("parseOfficial keeps known fields and drops the rest", () => {
@@ -261,4 +262,43 @@ test("newestStatus returns null when no copy is usable", () => {
   assert.equal(newestStatus([null, null]), null);
   assert.equal(newestStatus([]), null);
   assert.equal(newestStatus([{ schemaVersion: 1 }]), null);
+});
+
+test("parseOfficial reads incident updates and skips ones it cannot read", () => {
+  const updates = [
+    { id: "u1", stage: "identified", message: "Found it.", postedAt: "2026-08-28T12:00:00.000Z" },
+    { id: "u2", stage: "a-stage-from-the-future", message: "x", postedAt: "2026-08-28T12:10:00.000Z" },
+    { id: "u3", stage: "monitoring", message: 5, postedAt: "2026-08-28T12:20:00.000Z" },
+    null,
+  ];
+  const parsed = parseOfficial({ status: "operational", incidents: [{ ...OFFICIAL_INCIDENT, updates }] });
+  assert.deepEqual(parsed.incidents[0].updates, [{ stage: "identified", message: "Found it.", postedAt: "2026-08-28T12:00:00.000Z" }]);
+});
+
+test("a status set on this page wins over kanbedu.com while it is set", () => {
+  const officialDown = { status: "down", message: "Official down.", incidents: [] };
+  const own = (s, message = null) => ({ status: s, message, updatedAt: ago(1) });
+  assert.equal(bannerKey(status({}, { official: officialDown, posted: own("maintenance") }), NOW), "maintenance");
+  assert.equal(bannerKey(status({}, { official: officialDown, posted: own("follow") }), NOW), "down");
+  assert.equal(bannerKey(status({}, { official: officialDown }), NOW), "down");
+  assert.equal(bannerKey(status({}, { official: { status: "operational", incidents: [] }, posted: own("degraded") }), NOW), "degraded");
+  const s = status({}, { official: { status: "maintenance", message: "Official words.", incidents: [] }, posted: own("maintenance", "Own words.") });
+  assert.equal(bannerBody(s, "maintenance"), "Own words.");
+  assert.equal(bannerBody(status({}, { posted: own("maintenance") }), "maintenance"), BANNERS.maintenance.body);
+});
+
+test("a posted Degraded never hides a confirmed outage", () => {
+  assert.equal(bannerKey(status({ app: "down" }, { posted: { status: "degraded", message: null } }), NOW), "down");
+});
+
+test("the timeline matches kanbedu.com: posted stages, closing entry only when missing", () => {
+  const base = { severity: "down", message: "It broke.", startedAt: ago(60), resolvedAt: null };
+  const open = incidentUpdates({ ...base, updates: [{ stage: "identified", message: "Found it.", postedAt: ago(30) }] });
+  assert.deepEqual(open.map((u) => [u.label, u.body]), [["Identified", "Found it."], ["Investigating", "It broke."]]);
+  const closed = incidentUpdates({ ...base, resolvedAt: ago(10), updates: [{ stage: "resolved", message: "Fixed.", postedAt: ago(10) }] });
+  assert.deepEqual(closed.map((u) => u.label), ["Resolved", "Investigating"]);
+  const noMessage = incidentUpdates({ ...base, message: null, updates: [{ stage: "identified", message: "Found it.", postedAt: ago(30) }] });
+  assert.deepEqual(noMessage.map((u) => u.label), ["Identified"]);
+  const maint = incidentUpdates({ severity: "maintenance", message: "Moving hosts.", startedAt: ago(60), resolvedAt: ago(5) });
+  assert.deepEqual(maint.map((u) => [u.label, u.body]), [["Completed", "The scheduled maintenance has been completed."], ["Scheduled", "Moving hosts."]]);
 });

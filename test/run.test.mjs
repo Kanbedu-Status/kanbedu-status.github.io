@@ -246,7 +246,7 @@ const OFFICIAL = {
   status: "operational",
   message: null,
   updatedAt: "2026-10-13T22:43:00.000Z",
-  incidents: [{ id: "cuid1", title: "Elevated errors", severity: "down", message: "Database issue.", startedAt: "2026-08-28T11:45:00.000Z", resolvedAt: "2026-08-28T13:18:00.000Z" }],
+  incidents: [{ id: "cuid1", title: "Elevated errors", severity: "down", message: "Database issue.", startedAt: "2026-08-28T11:45:00.000Z", resolvedAt: "2026-08-28T13:18:00.000Z", updates: [] }],
 };
 
 test("the official status is published, and the last copy survives a failed fetch", async () => {
@@ -276,4 +276,24 @@ test("a malformed official answer does not replace the last copy", async () => {
   await monitorOnce({ ...paths, fetchImpl: fakeFetch({ official: OFFICIAL }) });
   const { publicStatus } = await monitorOnce({ ...paths, fetchImpl: fakeFetch({ official: { status: "fine", incidents: "none" } }) });
   assert.deepEqual(publicStatus.official, OFFICIAL);
+});
+
+test("the status set from the form is published, and a bad edit keeps the last good one", async () => {
+  const paths = await setup("posted");
+  const postedPath = join(root, "posted", "posted.json");
+  const none = await monitorOnce({ ...paths, fetchImpl: fakeFetch() });
+  assert.deepEqual(none.publicStatus.posted, { status: "follow", message: null, updatedAt: null });
+  await writeFile(postedPath, JSON.stringify({ status: "maintenance", message: "Moving.", updatedAt: "2026-12-07T01:00:00+08:00" }));
+  const first = await monitorOnce({ ...paths, postedPath, fetchImpl: fakeFetch() });
+  assert.equal(first.publicStatus.posted.status, "maintenance");
+  assert.deepEqual(first.postedErrors, []);
+  await writeFile(postedPath, JSON.stringify({ status: "operational" }));
+  const second = await monitorOnce({ ...paths, postedPath, fetchImpl: fakeFetch() });
+  assert.equal(second.publicStatus.posted.status, "maintenance");
+  assert.equal(second.postedErrors.length, 1);
+});
+
+test("the last good form status is saved with the state", async () => {
+  const save = await readFile(join(REPO, "scripts/save-state.sh"), "utf8");
+  assert.match(save, /posted-last-good\.json/);
 });

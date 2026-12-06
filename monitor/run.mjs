@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { decideAlert, isValidWebhook, sendDiscord } from "./alerts.mjs";
 import { config as defaultConfig } from "./config.mjs";
 import { fetchOfficial, fetchProvider, runCheck } from "./checks.mjs";
-import { validateIncidents } from "./incidents.mjs";
+import { validateIncidents, validatePosted } from "./incidents.mjs";
 import { applyRun, assertValidState, buildPublicStatus, emptyState, isDue } from "./state.mjs";
 
 async function readIfExists(path) {
@@ -50,7 +50,23 @@ export async function runChecks(state, nowIso, cfg, fetchImpl, wait) {
   return results;
 }
 
-export async function monitorOnce({ stateDir, siteDir, outDir, incidentsPath, webhookUrl, cfg = defaultConfig, fetchImpl = fetch, wait, now = () => new Date() }) {
+// A hand-edited or form-written file. A bad edit keeps the last good copy
+// published and flags the job. A missing file uses the fallback.
+async function readValidated(path, lastGoodPath, validate, key, fallback) {
+  const text = await readIfExists(path);
+  if (text === null) return { value: fallback, errors: [] };
+  const validation = validate(text);
+  if (validation.ok) {
+    await writeAtomic(lastGoodPath, JSON.stringify(validation[key], null, 1));
+    return { value: validation[key], errors: [] };
+  }
+  const lastGood = await readIfExists(lastGoodPath);
+  return { value: lastGood === null ? fallback : JSON.parse(lastGood), errors: validation.errors };
+}
+
+const FOLLOW = { status: "follow", message: null, updatedAt: null };
+
+export async function monitorOnce({ stateDir, siteDir, outDir, incidentsPath, postedPath, webhookUrl, cfg = defaultConfig, fetchImpl = fetch, wait, now = () => new Date() }) {
   const statePath = join(stateDir, "state.json");
   const lastGoodPath = join(stateDir, "incidents-last-good.json");
   await mkdir(stateDir, { recursive: true });
@@ -58,18 +74,14 @@ export async function monitorOnce({ stateDir, siteDir, outDir, incidentsPath, we
   const previous = await loadState(statePath, cfg);
 
   // Incidents: a bad edit keeps the last good list published and flags the job.
-  const incidentsText = await readFile(incidentsPath, "utf8");
-  const validation = validateIncidents(incidentsText);
-  let incidents;
-  let incidentErrors = [];
-  if (validation.ok) {
-    incidents = validation.incidents;
-    await writeAtomic(lastGoodPath, JSON.stringify(incidents, null, 1));
-  } else {
-    incidentErrors = validation.errors;
-    const lastGood = await readIfExists(lastGoodPath);
-    incidents = lastGood === null ? [] : JSON.parse(lastGood);
-  }
+  // The incident file is required: a missing one is a broken checkout, not "no incidents".
+  await readFile(incidentsPath, "utf8");
+  const read = await readValidated(incidentsPath, lastGoodPath, validateIncidents, "incidents", []);
+  const incidents = read.value;
+  const incidentErrors = read.errors;
+  const postedRead = postedPath
+    ? await readValidated(postedPath, join(stateDir, "posted-last-good.json"), validatePosted, "posted", FOLLOW)
+    : { value: FOLLOW, errors: [] };
 
   const startedAt = now().toISOString();
   const results = await runChecks(previous, startedAt, cfg, fetchImpl, wait);
@@ -77,7 +89,7 @@ export async function monitorOnce({ stateDir, siteDir, outDir, incidentsPath, we
   const official = await fetchOfficial(cfg, fetchImpl);
   const { state, inconclusive } = applyRun(previous, results, providers, startedAt, cfg);
   if (official) state.official = official;
-  const publicStatus = buildPublicStatus(state, incidents, inconclusive, startedAt, cfg);
+  const publicStatus = buildPublicStatus(state, incidents, inconclusive, startedAt, cfg, postedRead.value);
 
   // A run that learned nothing changes no alert. Only a delivered message moves
   // the record, so a failed send retries on the next run.
@@ -95,7 +107,7 @@ export async function monitorOnce({ stateDir, siteDir, outDir, incidentsPath, we
   await mkdir(join(outDir, "data"), { recursive: true });
   await writeAtomic(join(outDir, "data", "status.json"), JSON.stringify(publicStatus));
 
-  return { state, publicStatus, providers, official, inconclusive, incidentErrors, alert };
+  return { state, publicStatus, providers, official, inconclusive, incidentErrors, postedErrors: postedRead.errors, alert };
 }
 
 function parseArgs(argv) {
@@ -117,12 +129,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       console.log(`Test alert: ${result}`);
       if (result !== "sent") process.exitCode = 1;
     }
-    const { state, publicStatus, providers, official, inconclusive, incidentErrors, alert } = await monitorOnce({
+    const { state, publicStatus, providers, official, inconclusive, incidentErrors, postedErrors, alert } = await monitorOnce({
       webhookUrl,
       stateDir: args.state ?? "state",
       siteDir: args.site ?? "site",
       outDir: args.out ?? "_site",
       incidentsPath: args.incidents ?? "incidents/incidents.json",
+      postedPath: args.posted ?? "incidents/posted.json",
     });
     for (const check of publicStatus.checks) {
       console.log(`${check.id}: ${check.status} ${state.checks[check.id]?.lastMs ?? "-"} ms ${check.note ?? ""}`);
@@ -140,6 +153,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       for (const message of incidentErrors) console.error(`  ${message}`);
       process.exitCode = 1;
     }
+    if (postedErrors.length > 0) {
+      console.error("incidents/posted.json is invalid. The last good status was published.");
+      for (const message of postedErrors) console.error(`  ${message}`);
+      process.exitCode = 1;
+    }
+    console.log(`posted: ${publicStatus.posted.status}`);
   } catch (error) {
     console.error(`Monitor failed: ${error.message}`);
     process.exitCode = 1;

@@ -155,7 +155,7 @@ export function applyRun(previous, results, providers, nowIso, cfg) {
 }
 
 // The public file. Contains no bodies, headers or raw errors.
-export function buildPublicStatus(state, incidents, inconclusive, nowIso, cfg) {
+export function buildPublicStatus(state, incidents, inconclusive, nowIso, cfg, posted = { status: "follow", message: null, updatedAt: null }) {
   return {
     schemaVersion: cfg.schemaVersion,
     generatedAt: nowIso,
@@ -178,6 +178,7 @@ export function buildPublicStatus(state, incidents, inconclusive, nowIso, cfg) {
       };
     }),
     official: state.official ?? null,
+    posted,
     incidents,
   };
 }

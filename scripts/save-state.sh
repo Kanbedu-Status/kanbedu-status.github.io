@@ -6,7 +6,7 @@ set -eu
 test -s state/state.json
 
 entries=""
-for name in state.json incidents-last-good.json; do
+for name in state.json incidents-last-good.json posted-last-good.json; do
   if [ -f "state/$name" ]; then
     blob=$(git hash-object -w "state/$name")
     entries="${entries}100644 blob ${blob}	${name}

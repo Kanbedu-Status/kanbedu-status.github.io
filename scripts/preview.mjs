@@ -71,12 +71,24 @@ export function scenario(name, now = Date.now()) {
     case "official-mirror": return { ...base(now), official: { status: "maintenance", message: "Database upgrade tonight.\nBoards stay readable.", updatedAt: new Date(now).toISOString(), incidents: [{ id: "official-1", title: "Elevated errors on login and board access", severity: "down", message: "We identified an issue with database connectivity that caused elevated errors on login and other features.", startedAt: "2026-08-28T11:45:00.000Z", resolvedAt: "2026-08-28T13:18:00.000Z" }] } };
     case "hostile": return { ...base(now), incidents: [{ id: "x", title: "<img src=x onerror=alert(1)>", severity: "down", message: "<script>window.__pwned=1</script>", startedAt: new Date(now - 60000).toISOString(), resolvedAt: null }] };
     case "first-run": return { schemaVersion: 1, generatedAt: new Date(now).toISOString(), lastConclusiveAt: null, inconclusive: false, historyDays: 90, checks: CHECKS.map(([id, name, description, severity, everyMinutes]) => ({ id, name, description, severity, everyMinutes, status: "operational", since: null, note: null, lastRunAt: null, days: {} })), official: null, incidents: [] };
+    case "admin-posted": {
+      const at = (min) => new Date(now - min * 60000).toISOString();
+      return {
+        ...base(now, () => "down", { ageMin: 0 }),
+        official: { status: "down", message: null, updatedAt: at(30), incidents: [] },
+        posted: { status: "maintenance", message: "Kanbedu is moving to a new host.\nBoards and files are safe. Back by 03:00.", updatedAt: at(5) },
+        incidents: [
+          { id: "move", title: "Moving to a new host", severity: "maintenance", message: "The move starts at 01:00.", startedAt: at(120), resolvedAt: null, updates: [{ stage: "in_progress", message: "Data copy underway.", postedAt: at(60) }, { stage: "verifying", message: "Checking every board.", postedAt: at(10) }] },
+          { id: "login", title: "Login errors", severity: "down", message: "Investigating login failures.", startedAt: at(3000), resolvedAt: at(2900), updates: [{ stage: "identified", message: "A bad deploy. Rolling back.", postedAt: at(2950) }, { stage: "resolved", message: "Rolled back. Logins work.", postedAt: at(2900) }] },
+        ],
+      };
+    }
     case "bad-schema": return { schemaVersion: 99 };
     default: return null;
   }
 }
 
-const NAMES = ["operational", "checking", "degraded", "down", "database-down", "delayed", "maintenance", "official-mirror", "hostile", "first-run", "bad-schema", "missing-data"];
+const NAMES = ["operational", "checking", "degraded", "down", "database-down", "delayed", "maintenance", "official-mirror", "hostile", "admin-posted", "first-run", "bad-schema", "missing-data"];
 
 export function startPreview(port = 4173) {
   const server = createServer(async (req, res) => {
