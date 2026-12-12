@@ -1,0 +1,26 @@
+[
+ {
+  "id": "2026-12-06-maintenance",
+  "title": "Scheduled maintenance",
+  "severity": "maintenance",
+  "message": "Scheduled maintenance is underway.\nKanbedu is currently undergoing maintenance. Some features may be temporarily unavailable while we work to improve the platform.",
+  "startedAt": "2026-12-06T22:50:00+08:00",
+  "resolvedAt": "2026-12-07T00:28:00+08:00",
+  "updates": [
+   {
+    "stage": "completed",
+    "message": "The maintenance is complete. Kanbedu is running normally.",
+    "postedAt": "2026-12-07T00:28:00+08:00"
+   }
+  ]
+ },
+ {
+  "id": "2026-08-28-database",
+  "title": "Elevated errors on login and board access",
+  "severity": "down",
+  "message": "We identified an issue with database connectivity that caused elevated errors on login and other features.",
+  "startedAt": "2026-08-28T11:45:00Z",
+  "resolvedAt": "2026-08-28T13:18:00Z",
+  "updates": []
+ }
+]
